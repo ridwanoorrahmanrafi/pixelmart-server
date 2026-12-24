@@ -4,8 +4,8 @@ Express 5 modular backend powering **PixelMart**, a multi-vendor digital product
 
 ## Live API & Links
 
-- **Live Client URL:** _(add after deployment)_
-- **Live API URL:** _(add after deployment)_
+- **Live Client URL:** https://pixelmart-client-inky.vercel.app
+- **Live API URL:** https://pixelmart-server-pearl.vercel.app
 - **Auth Verification Docs:** [AUTH_FLOW.md](./AUTH_FLOW.md)
 
 ## Tech Stack & npm Packages

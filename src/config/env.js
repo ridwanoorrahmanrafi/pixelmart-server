@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,10 +53,11 @@ export const env = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
   GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
 
-  PRIVATE_STORAGE_DIR: path.resolve(
-    SERVER_ROOT,
-    process.env.PRIVATE_STORAGE_DIR || "./storage/private"
-  ),
+  PRIVATE_STORAGE_DIR: process.env.PRIVATE_STORAGE_DIR
+    ? path.resolve(SERVER_ROOT, process.env.PRIVATE_STORAGE_DIR)
+    : process.env.VERCEL
+      ? path.join(os.tmpdir(), "pixelmart-private")
+      : path.resolve(SERVER_ROOT, "./storage/private"),
   MAX_UPLOAD_MB: Number(process.env.MAX_UPLOAD_MB) > 0 ? Number(process.env.MAX_UPLOAD_MB) : 50,
 
   SEED_ADMIN_EMAIL: process.env.SEED_ADMIN_EMAIL || "admin@pixelmart.dev",

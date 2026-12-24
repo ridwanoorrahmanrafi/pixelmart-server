@@ -42,7 +42,11 @@ export async function connectDB() {
   db = client.db(env.MONGODB_DB_NAME);
 
   if (!indexesEnsured) {
-    await ensureIndexes(db);
+    try {
+      await ensureIndexes(db);
+    } catch (err) {
+      console.warn("[MongoDB] Index sync warning:", err?.message || err);
+    }
     indexesEnsured = true;
   }
 

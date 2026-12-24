@@ -4,7 +4,12 @@ import { env } from "../config/env.js";
 import { AppError } from "./response.js";
 
 export function ensurePrivateStorageDir() {
-  fs.mkdirSync(env.PRIVATE_STORAGE_DIR, { recursive: true });
+  try {
+    fs.mkdirSync(env.PRIVATE_STORAGE_DIR, { recursive: true });
+  } catch (err) {
+    // Do not crash cold starts on read-only serverless filesystems
+    console.warn("[Storage] Could not create private storage dir:", err?.message || err);
+  }
 }
 
 export function resolvePrivateFilePath(storageKey) {
