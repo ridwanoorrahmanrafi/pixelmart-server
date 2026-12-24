@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
+import { dash } from "@better-auth/infra";
 import { env } from "./env.js";
 import { getClient, getDB } from "./db.js";
 import { validatePasswordStrength } from "../utils/password.js";
@@ -163,6 +164,7 @@ export function initAuth() {
           }),
         },
       }),
+      dash(),
     ],
   });
 
