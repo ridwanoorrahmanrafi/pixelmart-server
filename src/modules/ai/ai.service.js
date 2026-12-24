@@ -84,7 +84,7 @@ export async function recommendProductsWithAI(userQuery) {
   try {
     const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
-      model: env.GEMINI_MODEL || "gemini-2.5-flash",
+      model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
       contents: prompt,
       config: {
         temperature: 0.3,
@@ -149,7 +149,7 @@ export async function recommendProductsWithAI(userQuery) {
       summary: String(parsed.summary || "Here are the top matching assets from PixelMart.").slice(0, 400),
       recommendations,
       source: "gemini",
-      model: env.GEMINI_MODEL || "gemini-2.5-flash",
+      model: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
     };
   } catch (err) {
     console.error("[Gemini AI Error]", err?.message || err);

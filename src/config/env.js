@@ -50,7 +50,7 @@ export const env = {
   SSLCOMMERZ_BDT_RATE: Number(process.env.SSLCOMMERZ_BDT_RATE) > 0 ? Number(process.env.SSLCOMMERZ_BDT_RATE) : 120,
 
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
-  GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+  GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
 
   PRIVATE_STORAGE_DIR: path.resolve(
     SERVER_ROOT,
