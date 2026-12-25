@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { verifyAdmin, verifyBuyer, verifySeller, verifyToken } from "../../middlewares/auth.middleware.js";
 import { sendSuccess } from "../../utils/response.js";
-import { initiateSslCommerzSession } from "../payments/payments.service.js";
+import { initiateStripeCheckoutSession } from "../payments/payments.service.js";
 import {
   buildOrderSummary,
   createPendingOrder,
@@ -23,7 +23,7 @@ router.post("/summary", verifyToken, verifyBuyer, async (req, res) => {
   return sendSuccess(res, data, "Order summary calculated");
 });
 
-// Checkout initiation (Buyers ONLY — creates pending order & calls SSLCommerz v4 init)
+// Checkout initiation (Buyers ONLY — creates pending order & calls Stripe Checkout Session)
 router.post("/checkout", verifyToken, verifyBuyer, async (req, res) => {
   const { order, transactionId, summary } = await createPendingOrder({
     buyer: req.user,
@@ -31,13 +31,13 @@ router.post("/checkout", verifyToken, verifyBuyer, async (req, res) => {
     couponCode: req.body?.couponCode,
   });
 
-  const session = await initiateSslCommerzSession({
+  const session = await initiateStripeCheckoutSession({
     order,
     transactionId,
     buyer: req.user,
   });
 
-  return sendSuccess(res, { ...session, order: { id: order.id, orderNumber: order.orderNumber }, summary }, "Payment session initiated", 201);
+  return sendSuccess(res, { ...session, order: { id: order.id, orderNumber: order.orderNumber }, summary }, "Stripe checkout session initiated", 201);
 });
 
 // Buyer orders

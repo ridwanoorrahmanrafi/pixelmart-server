@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import { ObjectId } from "mongodb";
 import { COLLECTIONS, getCollection } from "../../config/db.js";
-import { env } from "../../config/env.js";
 import { buildPaginationMeta, parsePagination } from "../../utils/pagination.js";
 import { AppError, escapeRegex, roundMoney } from "../../utils/response.js";
 import { parseObjectId } from "../../utils/validate.js";
@@ -70,6 +69,7 @@ export async function buildOrderSummary({ productIds, couponCode, buyerId }) {
   }
 
   const totalDiscount = roundMoney(productDiscountTotal + couponDiscountAmount);
+  // Never allow coupon to drop total below Stripe's $0.50 minimum
   const finalAmount = roundMoney(Math.max(1, afterProductDiscount - couponDiscountAmount));
 
   // Distribute coupon discount proportionally across line items before 10%/90% split
@@ -98,9 +98,7 @@ export async function buildOrderSummary({ productIds, couponCode, buyerId }) {
     couponDiscountAmount,
     discountAmount: totalDiscount,
     finalAmount,
-    amountBdt: roundMoney(finalAmount * env.SSLCOMMERZ_BDT_RATE),
     currency: "USD",
-    gatewayCurrency: "BDT",
   };
 }
 
@@ -124,9 +122,8 @@ export async function createPendingOrder({ buyer, productIds, couponCode }) {
     couponDiscountAmount: summary.couponDiscountAmount,
     discountAmount: summary.discountAmount,
     finalAmount: summary.finalAmount,
-    gatewayAmountBdt: summary.amountBdt,
     currency: "USD",
-    paymentGateway: "sslcommerz",
+    paymentGateway: "stripe",
     orderStatus: "pending",
     paymentStatus: "pending",
     paymentRef: transactionId,

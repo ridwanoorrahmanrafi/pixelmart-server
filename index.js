@@ -35,9 +35,9 @@ export default async function handler(req, res) {
       env: {
         hasMongoUri: Boolean(env.MONGODB_URI),
         hasBetterAuthSecret: Boolean(process.env.BETTER_AUTH_SECRET),
-        hasBetterAuthApiKey: Boolean(process.env.BETTER_AUTH_API_KEY),
         hasGeminiKey: Boolean(env.GEMINI_API_KEY),
-        hasSslCommerz: Boolean(env.SSLCOMMERZ_STORE_ID && env.SSLCOMMERZ_STORE_PASSWORD),
+        hasStripeKey: Boolean(env.STRIPE_SECRET_KEY),
+        hasStripeWebhookSecret: Boolean(env.STRIPE_WEBHOOK_SECRET),
         clientUrl: env.CLIENT_URL,
         betterAuthUrl: env.BETTER_AUTH_URL,
         isVercel: Boolean(process.env.VERCEL),

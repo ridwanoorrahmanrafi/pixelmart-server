@@ -101,7 +101,12 @@ router.delete("/admin/:id", verifyToken, verifyAdmin, async (req, res) => {
 
 // Protected private file download (verified purchaser, seller owner, or admin only)
 router.get("/:id/download", verifyToken, async (req, res) => {
-  const { filePath, downloadName } = await authorizeAndLocateDownload(req.user, req.params.id);
+  const { filePath, downloadName, buffer } = await authorizeAndLocateDownload(req.user, req.params.id);
+  if (buffer) {
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Disposition", `attachment; filename="${downloadName.replace(/"/g, "")}"`);
+    return res.send(buffer);
+  }
   return res.download(filePath, downloadName);
 });
 

@@ -1,74 +1,74 @@
 import { ObjectId } from "mongodb";
+import Stripe from "stripe";
 import { COLLECTIONS, getCollection } from "../../config/db.js";
 import { env } from "../../config/env.js";
 import { buildPaginationMeta, parsePagination } from "../../utils/pagination.js";
 import { AppError, escapeRegex, roundMoney } from "../../utils/response.js";
 import { markCouponUsed } from "../coupons/coupons.service.js";
 
-function getSslUrls() {
-  const base = env.SSLCOMMERZ_IS_LIVE
-    ? "https://securepay.sslcommerz.com"
-    : "https://sandbox.sslcommerz.com";
-  return {
-    initUrl: `${base}/gwprocess/v4/api.php`,
-    validateUrl: `${base}/validator/api/validationserverAPI.php`,
-  };
-}
+let stripeClient = null;
 
-export async function initiateSslCommerzSession({ order, transactionId, buyer }) {
-  if (!env.SSLCOMMERZ_STORE_ID || !env.SSLCOMMERZ_STORE_PASSWORD) {
+function getStripe() {
+  if (!env.STRIPE_SECRET_KEY) {
     throw new AppError(
-      "SSLCommerz credentials are not configured on the server yet. Add SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD to server/.env.",
+      "Stripe is not configured on the server yet. Add STRIPE_SECRET_KEY (test key starting with sk_test_) in server/.env or Vercel Environment Variables.",
       503,
       "PAYMENT_NOT_CONFIGURED"
     );
   }
+  if (!stripeClient) {
+    stripeClient = new Stripe(env.STRIPE_SECRET_KEY);
+  }
+  return stripeClient;
+}
 
-  const { initUrl } = getSslUrls();
-  const callbackBase = `${env.API_PUBLIC_URL}/api/payments/sslcommerz`;
-  const productNames = order.items.map((i) => i.title).join(", ").slice(0, 200) || "Digital Asset";
+function toCents(usdAmount) {
+  return Math.round((Number(usdAmount) || 0) * 100);
+}
 
-  const form = new URLSearchParams({
-    store_id: env.SSLCOMMERZ_STORE_ID,
-    store_passwd: env.SSLCOMMERZ_STORE_PASSWORD,
-    total_amount: String(order.gatewayAmountBdt.toFixed(2)),
-    currency: "BDT",
-    tran_id: transactionId,
-    success_url: `${callbackBase}/success?tran_id=${encodeURIComponent(transactionId)}`,
-    fail_url: `${callbackBase}/fail?tran_id=${encodeURIComponent(transactionId)}`,
-    cancel_url: `${callbackBase}/cancel?tran_id=${encodeURIComponent(transactionId)}`,
-    ipn_url: `${callbackBase}/ipn`,
-    shipping_method: "NO",
-    product_name: productNames,
-    product_category: "Digital Goods",
-    product_profile: "non-physical-goods",
-    cus_name: buyer.name || "PixelMart Buyer",
-    cus_email: buyer.email || "buyer@pixelmart.dev",
-    cus_add1: "Digital Delivery",
-    cus_city: "Dhaka",
-    cus_postcode: "1000",
-    cus_country: "Bangladesh",
-    cus_phone: buyer.phone || "01700000000",
-    value_a: String(order._id),
-    value_b: order.orderNumber,
-    value_c: String(buyer.id),
+export async function initiateStripeCheckoutSession({ order, transactionId, buyer }) {
+  const stripe = getStripe();
+  const amountCents = toCents(order.finalAmount);
+
+  if (amountCents < 50) {
+    throw new AppError("Order total must be at least $0.50 for Stripe checkout.", 400, "AMOUNT_TOO_LOW");
+  }
+
+  const productSummary = order.items.map((i) => i.title).join(", ").slice(0, 120) || "PixelMart Digital Assets";
+  const description =
+    order.discountAmount > 0
+      ? `Includes $${order.discountAmount.toFixed(2)} savings${order.couponCode ? ` (coupon ${order.couponCode})` : ""}`
+      : `${order.items.length} digital asset${order.items.length === 1 ? "" : "s"}`;
+
+  // Charge authoritative server-computed finalAmount so coupons and discounts match Stripe receipt exactly
+  const session = await stripe.checkout.sessions.create({
+    mode: "payment",
+    customer_email: buyer.email || undefined,
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: amountCents,
+          product_data: {
+            name: order.items.length === 1 ? order.items[0].title : `PixelMart Order ${order.orderNumber}`,
+            description: `${productSummary} — ${description}`.slice(0, 280),
+          },
+        },
+      },
+    ],
+    metadata: {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+      transactionId,
+      buyerId: String(buyer.id),
+    },
+    success_url: `${env.CLIENT_URL}/payment/success?session_id={CHECKOUT_SESSION_ID}&order=${encodeURIComponent(order.orderNumber)}&tranId=${encodeURIComponent(transactionId)}`,
+    cancel_url: `${env.CLIENT_URL}/payment/cancelled?order=${encodeURIComponent(order.orderNumber)}&tranId=${encodeURIComponent(transactionId)}`,
   });
 
-  const response = await fetch(initUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: form.toString(),
-    signal: AbortSignal.timeout(15_000),
-  });
-
-  const data = await response.json();
-  if (!response.ok || data?.status !== "SUCCESS" || !data?.GatewayPageURL) {
-    console.error("[SSLCommerz Init Failed]", data?.status, data?.failedreason);
-    throw new AppError(
-      data?.failedreason || "Unable to initiate SSLCommerz payment session.",
-      502,
-      "SSLCOMMERZ_INIT_FAILED"
-    );
+  if (!session?.url) {
+    throw new AppError("Stripe did not return a checkout URL.", 502, "STRIPE_INIT_FAILED");
   }
 
   const paymentsCol = getCollection(COLLECTIONS.PAYMENTS);
@@ -79,13 +79,11 @@ export async function initiateSslCommerzSession({ order, transactionId, buyer })
     orderNumber: order.orderNumber,
     buyerId: String(buyer.id),
     buyerEmail: buyer.email,
-    gateway: "sslcommerz",
+    gateway: "stripe",
     amount: order.finalAmount,
-    gatewayAmountBdt: order.gatewayAmountBdt,
     currency: "USD",
-    gatewayCurrency: "BDT",
     status: "pending",
-    gatewaySessionId: data.sessionkey || "",
+    gatewaySessionId: session.id,
     validationMeta: {},
     validatedAt: null,
     createdAt: now,
@@ -93,65 +91,39 @@ export async function initiateSslCommerzSession({ order, transactionId, buyer })
   });
 
   return {
-    gatewayUrl: data.GatewayPageURL,
+    gatewayUrl: session.url,
     transactionId,
     orderNumber: order.orderNumber,
-    sessionKey: data.sessionkey || "",
+    sessionId: session.id,
   };
 }
 
-async function validateWithSslCommerzServer(valId) {
-  const { validateUrl } = getSslUrls();
-  const url =
-    `${validateUrl}?val_id=${encodeURIComponent(valId)}` +
-    `&store_id=${encodeURIComponent(env.SSLCOMMERZ_STORE_ID)}` +
-    `&store_passwd=${encodeURIComponent(env.SSLCOMMERZ_STORE_PASSWORD)}` +
-    `&format=json`;
-
-  const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) {
-    throw new AppError("Failed to contact SSLCommerz validation server.", 502, "VALIDATION_SERVER_ERROR");
-  }
-  return response.json();
-}
-
-export async function finalizeValidatedPayment({ valId, tranId }) {
-  if (!valId || !tranId) {
-    throw new AppError("Missing payment validation parameters.", 400, "MISSING_PAYMENT_PARAMS");
-  }
-
+async function applyVerifiedPaidSession(session, payment) {
   const paymentsCol = getCollection(COLLECTIONS.PAYMENTS);
   const ordersCol = getCollection(COLLECTIONS.ORDERS);
   const productsCol = getCollection(COLLECTIONS.PRODUCTS);
 
-  const payment = await paymentsCol.findOne({ transactionId: String(tranId) });
-  if (!payment) {
-    throw new AppError("Transaction record not found.", 404, "PAYMENT_NOT_FOUND");
-  }
+  const expectedCents = toCents(payment.amount);
+  const actualCents = Number(session.amount_total || 0);
+  const isPaid = session.payment_status === "paid";
+  const matchedTran = String(session.metadata?.transactionId || "") === String(payment.transactionId);
+  const amountMatches = actualCents === expectedCents;
 
-  // Idempotent return if already validated
-  if (payment.status === "paid") {
-    return { status: "paid", orderNumber: payment.orderNumber, tranId: payment.transactionId };
-  }
-
-  // Mandatory server-to-server validation against SSLCommerz Validation API
-  const validation = await validateWithSslCommerzServer(valId);
-  const isValidStatus = validation?.status === "VALID" || validation?.status === "VALIDATED";
-  const matchedTranId = String(validation?.tran_id || "") === String(payment.transactionId);
-  const paidAmount = Number(validation?.amount || 0);
-  const expectedAmount = Number(payment.gatewayAmountBdt || 0);
-  const amountMatches = Math.abs(paidAmount - expectedAmount) <= 1.5;
-
-  if (!isValidStatus || !matchedTranId || !amountMatches) {
+  if (!isPaid || !matchedTran || !amountMatches) {
     await paymentsCol.updateOne(
       { _id: payment._id, status: { $ne: "paid" } },
       {
         $set: {
           status: "failed",
           validationMeta: {
-            gatewayStatus: validation?.status || "INVALID",
-            verifiedAt: new Date(),
-            reason: !matchedTranId ? "tran_id mismatch" : !amountMatches ? "amount mismatch" : "invalid status",
+            stripeSessionId: String(session.id || ""),
+            paymentStatus: String(session.payment_status || "unpaid"),
+            reason: !matchedTran
+              ? "transaction mismatch"
+              : !amountMatches
+                ? "amount mismatch"
+                : "payment not settled",
+            checkedAt: new Date(),
           },
           updatedAt: new Date(),
         },
@@ -164,20 +136,18 @@ export async function finalizeValidatedPayment({ valId, tranId }) {
     return { status: "failed", orderNumber: payment.orderNumber, tranId: payment.transactionId };
   }
 
-  // Sanitized non-sensitive audit metadata only (NEVER store card numbers, secrets, or store password)
+  // Non-sensitive sanitized audit fields only (never store card numbers or secrets)
   const sanitizedMeta = {
-    valId: String(validation.val_id || "").slice(0, 80),
-    bankTranId: String(validation.bank_tran_id || "").slice(0, 80),
-    cardType: String(validation.card_type || "").slice(0, 60),
-    cardIssuer: String(validation.card_issuer || "").slice(0, 80),
-    gatewayStatus: String(validation.status || ""),
-    currency: String(validation.currency || "BDT"),
-    amountVerified: roundMoney(paidAmount),
-    riskLevel: String(validation.risk_level ?? "0"),
+    stripeSessionId: String(session.id || ""),
+    paymentIntentId: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id || "",
+    paymentStatus: String(session.payment_status || "paid"),
+    currency: String(session.currency || "usd").toUpperCase(),
+    amountVerified: roundMoney(actualCents / 100),
+    mode: String(session.mode || "payment"),
   };
 
   const now = new Date();
-  // Atomic guard prevents double-counting product sales on duplicate redirect + IPN callbacks
+  // Atomic conditional update prevents double-counting sales if both verify endpoint & webhook run
   const updatedPayment = await paymentsCol.findOneAndUpdate(
     { _id: payment._id, status: { $ne: "paid" } },
     {
@@ -199,7 +169,6 @@ export async function finalizeValidatedPayment({ valId, tranId }) {
     );
 
     if (order) {
-      // Increment totalSales for every purchased product
       await Promise.all(
         (order.items || []).map((item) => {
           if (!ObjectId.isValid(item.productId)) return null;
@@ -209,23 +178,98 @@ export async function finalizeValidatedPayment({ valId, tranId }) {
           );
         })
       );
-
       if (order.couponCode) {
         await markCouponUsed(order.couponCode, order.buyerId);
       }
     }
   }
 
-  return { status: "paid", orderNumber: payment.orderNumber, tranId: payment.transactionId };
+  return {
+    status: "paid",
+    orderNumber: payment.orderNumber,
+    tranId: payment.transactionId,
+    amount: payment.amount,
+  };
 }
 
-export async function markPaymentOutcome({ tranId, outcome }) {
+export async function verifyStripeCheckoutSession({ sessionId, buyerId }) {
+  if (!sessionId || typeof sessionId !== "string") {
+    throw new AppError("Stripe session_id is required.", 400, "MISSING_SESSION_ID");
+  }
+
+  const paymentsCol = getCollection(COLLECTIONS.PAYMENTS);
+  const payment = await paymentsCol.findOne({ gatewaySessionId: sessionId });
+  if (!payment) {
+    throw new AppError("Payment session record not found.", 404, "PAYMENT_NOT_FOUND");
+  }
+
+  if (buyerId && String(payment.buyerId) !== String(buyerId)) {
+    throw new AppError("You can only verify your own payment session.", 403, "FORBIDDEN");
+  }
+
+  if (payment.status === "paid") {
+    return {
+      status: "paid",
+      orderNumber: payment.orderNumber,
+      tranId: payment.transactionId,
+      amount: payment.amount,
+    };
+  }
+
+  const stripe = getStripe();
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  return applyVerifiedPaidSession(session, payment);
+}
+
+export async function handleStripeWebhookEvent(rawBody, signature) {
+  const stripe = getStripe();
+  if (!env.STRIPE_WEBHOOK_SECRET) {
+    throw new AppError("STRIPE_WEBHOOK_SECRET is not configured.", 503, "WEBHOOK_NOT_CONFIGURED");
+  }
+
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(rawBody, signature, env.STRIPE_WEBHOOK_SECRET);
+  } catch (err) {
+    throw new AppError(`Invalid Stripe webhook signature: ${err.message}`, 400, "INVALID_SIGNATURE");
+  }
+
+  const paymentsCol = getCollection(COLLECTIONS.PAYMENTS);
+
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    const session = event.data.object;
+    const payment = await paymentsCol.findOne({ gatewaySessionId: session.id });
+    if (payment) {
+      await applyVerifiedPaidSession(session, payment);
+    }
+  } else if (event.type === "checkout.session.expired") {
+    const session = event.data.object;
+    const tranId = session.metadata?.transactionId;
+    if (tranId) {
+      await markPaymentOutcome({ tranId, outcome: "cancelled" });
+    }
+  } else if (event.type === "checkout.session.async_payment_failed") {
+    const session = event.data.object;
+    const tranId = session.metadata?.transactionId;
+    if (tranId) {
+      await markPaymentOutcome({ tranId, outcome: "failed" });
+    }
+  }
+
+  return { received: true, type: event.type };
+}
+
+export async function markPaymentOutcome({ tranId, outcome, buyerId = null }) {
   const safeStatus = outcome === "cancelled" ? "cancelled" : "failed";
   const paymentsCol = getCollection(COLLECTIONS.PAYMENTS);
   const ordersCol = getCollection(COLLECTIONS.ORDERS);
 
   const payment = await paymentsCol.findOne({ transactionId: String(tranId) });
   if (!payment) return { status: safeStatus, orderNumber: "", tranId: String(tranId || "") };
+
+  if (buyerId && String(payment.buyerId) !== String(buyerId)) {
+    throw new AppError("Forbidden payment reference.", 403, "FORBIDDEN");
+  }
 
   if (payment.status !== "paid") {
     const now = new Date();
@@ -239,7 +283,11 @@ export async function markPaymentOutcome({ tranId, outcome }) {
     );
   }
 
-  return { status: payment.status === "paid" ? "paid" : safeStatus, orderNumber: payment.orderNumber, tranId: payment.transactionId };
+  return {
+    status: payment.status === "paid" ? "paid" : safeStatus,
+    orderNumber: payment.orderNumber,
+    tranId: payment.transactionId,
+  };
 }
 
 export async function listAdminPayments(query) {
@@ -267,10 +315,9 @@ export async function listAdminPayments(query) {
       orderId: p.orderId,
       orderNumber: p.orderNumber,
       buyerEmail: p.buyerEmail,
-      gateway: p.gateway,
+      gateway: p.gateway || "stripe",
       amount: roundMoney(p.amount),
       currency: p.currency || "USD",
-      gatewayAmountBdt: roundMoney(p.gatewayAmountBdt || 0),
       status: p.status,
       validationMeta: p.validationMeta || {},
       validatedAt: p.validatedAt || null,

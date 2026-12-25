@@ -31,7 +31,7 @@ export function createApp() {
   app.use(
     cors({
       origin(origin, callback) {
-        // Allow server-to-server calls (SSLCommerz IPN, curl, SSR health checks)
+        // Allow server-to-server calls (Stripe webhooks, curl, SSR health checks)
         if (!origin) return callback(null, true);
         const normalized = origin.replace(/\/$/, "");
         if (allowedOrigins.has(normalized)) {
@@ -52,8 +52,13 @@ export function createApp() {
     return toNodeHandler(auth)(req, res);
   });
 
-  // Body parsers for application routes (urlencoded required for SSLCommerz POST callbacks)
-  app.use(express.json({ limit: "2mb" }));
+  // Body parsers for application routes.
+  // Skip JSON parsing on Stripe webhook so signature verification receives the raw buffer.
+  const jsonParser = express.json({ limit: "2mb" });
+  app.use((req, res, next) => {
+    if (req.path === "/api/payments/stripe/webhook") return next();
+    return jsonParser(req, res, next);
+  });
   app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
   // Root & health endpoints (production uptime / CORS / 404 check)
@@ -74,7 +79,7 @@ export function createApp() {
       features: {
         googleOAuth: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
         aiRecommendations: Boolean(env.GEMINI_API_KEY),
-        sslcommerz: Boolean(env.SSLCOMMERZ_STORE_ID && env.SSLCOMMERZ_STORE_PASSWORD),
+        stripe: Boolean(env.STRIPE_SECRET_KEY),
       },
     });
   });

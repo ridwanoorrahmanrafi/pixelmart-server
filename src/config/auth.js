@@ -2,7 +2,6 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
-import { dash } from "@better-auth/infra";
 import { env } from "./env.js";
 import { getClient, getDB } from "./db.js";
 import { validatePasswordStrength } from "../utils/password.js";
@@ -34,8 +33,7 @@ export function initAuth() {
       client,
     }),
 
-    // Store Better Auth users directly inside our core `users` collection
-    // to preserve the exact 6-collection application schema.
+    // Share the core `users` collection to preserve the exact 6-collection schema.
     user: {
       modelName: "users",
       additionalFields: {
@@ -43,7 +41,7 @@ export function initAuth() {
           type: "string",
           required: false,
           defaultValue: "buyer",
-          input: false, // Prevents clients from self-assigning admin/seller on signup
+          input: false, // Prevents self-assigning admin/seller on signup
         },
         status: {
           type: "string",
@@ -66,7 +64,7 @@ export function initAuth() {
       },
     },
 
-    // Email verification & forgot password intentionally disabled per assignment requirements.
+    // Email verification & forgot password intentionally disabled per assignment rules.
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
@@ -90,7 +88,6 @@ export function initAuth() {
           if (policyError) {
             throw new APIError("BAD_REQUEST", { message: policyError });
           }
-          // Explicitly strip any client-injected privilege fields
           if (ctx.body && typeof ctx.body === "object") {
             delete ctx.body.role;
             delete ctx.body.status;
@@ -164,7 +161,6 @@ export function initAuth() {
           }),
         },
       }),
-      dash(),
     ],
   });
 

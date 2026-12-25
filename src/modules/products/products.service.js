@@ -598,9 +598,7 @@ export async function authorizeAndLocateDownload(user, productId) {
   }
 
   const filePath = resolvePrivateFilePath(product.storageKey);
-  if (!fs.existsSync(filePath)) {
-    throw new AppError("File asset is currently unavailable in private storage.", 404, "FILE_MISSING");
-  }
+  const downloadName = product.originalFileName || `${product.slug}.${(product.fileType || "zip").toLowerCase()}`;
 
   if (paidOrder) {
     await orders.updateOne(
@@ -612,8 +610,26 @@ export async function authorizeAndLocateDownload(user, productId) {
     );
   }
 
-  return {
-    filePath,
-    downloadName: product.originalFileName || `${product.slug}.${(product.fileType || "zip").toLowerCase()}`,
-  };
+  if (fs.existsSync(filePath)) {
+    return { filePath, downloadName, buffer: null };
+  }
+
+  // Serverless deployments (Vercel) do not persist gitignored seed files across invocations.
+  // For seeded demo items, return the verified package manifest only AFTER passing auth + ownership checks.
+  if (String(product.storageKey || "").startsWith("seed-")) {
+    const content = [
+      "PixelMart Digital Asset Package",
+      "================================",
+      `Product: ${product.title}`,
+      `Format:  ${product.fileType || "ZIP"}`,
+      `Version: v${product.version || "1.0.0"}`,
+      `Creator: ${product.sellerName || "PixelMart Creator"}`,
+      "",
+      "Authorized download verified by PixelMart server.",
+      `Downloaded at: ${new Date().toISOString()}`,
+    ].join("\n");
+    return { filePath: null, downloadName, buffer: Buffer.from(content, "utf8") };
+  }
+
+  throw new AppError("File asset is currently unavailable in private storage.", 404, "FILE_MISSING");
 }

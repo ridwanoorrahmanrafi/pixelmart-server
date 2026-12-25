@@ -159,7 +159,7 @@ export async function validateCouponForBuyer({ code, orderAmount, buyerId }) {
     discount = coupon.discountValue;
   }
 
-  // Never allow coupon to exceed order amount (leave at least $1.00 for SSLCommerz sandbox min)
+  // Never allow coupon to exceed order amount (leave at least $1.00 for Stripe checkout min)
   discount = roundMoney(Math.min(discount, Math.max(0, orderAmount - 1)));
 
   return {

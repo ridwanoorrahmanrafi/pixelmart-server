@@ -7,7 +7,7 @@ import { env } from "./env.js";
  *   2. categories  (active marketplace categories)
  *   3. products    (digital asset listings, private storageKey, version updateHistory)
  *   4. orders      (orders + embedded line items with commission/net earnings & download metrics)
- *   5. payments    (SSLCommerz payment transactions + non-sensitive validation audit log)
+ *   5. payments    (Stripe payment transactions + non-sensitive verification audit log)
  *   6. reviews     (verified-buyer reviews, unique per product + buyer)
  *
  * Better Auth manages its own internal auth collections (`session`, `account`, `verification`, `jwks`)

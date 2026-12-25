@@ -726,7 +726,6 @@ async function seed() {
       const finalAmount = roundMoney(items.reduce((acc, i) => acc + i.grossAmount, 0));
       const discountAmount = roundMoney(subtotal - finalAmount);
       const tranId = `TXN-${so.orderNumber}`;
-      const bdtAmount = roundMoney(finalAmount * env.SSLCOMMERZ_BDT_RATE);
 
       const orderRes = await ordersCol.insertOne({
         orderNumber: so.orderNumber,
@@ -740,9 +739,8 @@ async function seed() {
         couponDiscountAmount: 0,
         discountAmount,
         finalAmount,
-        gatewayAmountBdt: bdtAmount,
         currency: "USD",
-        paymentGateway: "sslcommerz",
+        paymentGateway: "stripe",
         orderStatus: so.status,
         paymentStatus: so.status,
         paymentRef: tranId,
@@ -756,24 +754,20 @@ async function seed() {
         orderNumber: so.orderNumber,
         buyerId: String(so.buyer._id),
         buyerEmail: so.buyer.email,
-        gateway: "sslcommerz",
+        gateway: "stripe",
         amount: finalAmount,
-        gatewayAmountBdt: bdtAmount,
         currency: "USD",
-        gatewayCurrency: "BDT",
         status: so.status,
-        gatewaySessionId: `SEED-SSK-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
+        gatewaySessionId: `cs_test_seed_${crypto.randomBytes(6).toString("hex")}`,
         validationMeta:
           so.status === "paid"
             ? {
-                valId: `SEED-VAL-${so.orderNumber}`,
-                bankTranId: `SEED-BNK-${so.orderNumber}`,
-                cardType: "VISA-Dutch Bangla",
-                cardIssuer: "DBBL Sandbox",
-                gatewayStatus: "VALID",
-                currency: "BDT",
-                amountVerified: bdtAmount,
-                riskLevel: "0",
+                stripeSessionId: `cs_test_seed_${so.orderNumber}`,
+                paymentIntentId: `pi_seed_${so.orderNumber}`,
+                paymentStatus: "paid",
+                currency: "USD",
+                amountVerified: finalAmount,
+                mode: "payment",
               }
             : {},
         validatedAt: so.status === "paid" ? createdAt : null,
