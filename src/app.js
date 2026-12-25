@@ -1,9 +1,8 @@
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
-import { toNodeHandler } from "better-auth/node";
-import { getAuth } from "./config/auth.js";
 import { env } from "./config/env.js";
+import { isFirebaseReady } from "./config/firebase.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
 
 import aiRoutes from "./modules/ai/ai.routes.js";
@@ -45,15 +44,7 @@ export function createApp() {
     })
   );
 
-  // IMPORTANT: Mount Better Auth BEFORE express.json() so request stream is preserved.
-  // Express 5 uses /*splat syntax instead of /*.
-  app.all("/api/auth/*splat", (req, res) => {
-    const auth = getAuth();
-    return toNodeHandler(auth)(req, res);
-  });
-
-  // Body parsers for application routes.
-  // Skip JSON parsing on Stripe webhook so signature verification receives the raw buffer.
+  // Skip JSON parsing on Stripe webhook so signature verification receives the raw buffer
   const jsonParser = express.json({ limit: "2mb" });
   app.use((req, res, next) => {
     if (req.path === "/api/payments/stripe/webhook") return next();
@@ -61,7 +52,7 @@ export function createApp() {
   });
   app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
-  // Root & health endpoints (production uptime / CORS / 404 check)
+  // Root & health endpoints
   app.get("/", (_req, res) => {
     res.json({
       success: true,
@@ -77,7 +68,7 @@ export function createApp() {
       status: "ok",
       timestamp: new Date().toISOString(),
       features: {
-        googleOAuth: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+        firebaseAuth: isFirebaseReady(),
         aiRecommendations: Boolean(env.GEMINI_API_KEY),
         stripe: Boolean(env.STRIPE_SECRET_KEY),
       },

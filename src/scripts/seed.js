@@ -2,9 +2,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ObjectId } from "mongodb";
-import { initAuth } from "../config/auth.js";
 import { closeDB, COLLECTIONS, connectDB, getCollection } from "../config/db.js";
 import { env } from "../config/env.js";
+import { getFirebaseAuth, hasFirebaseServiceAccount, initFirebaseAdmin } from "../config/firebase.js";
 import { roundMoney, slugify } from "../utils/response.js";
 import { ensurePrivateStorageDir, formatFileSize } from "../utils/uploadPath.js";
 
@@ -41,34 +41,69 @@ function writeSampleAssetFile(storageKey, title, fileType, version) {
   return { sizeBytes: stat.size, sizeLabel: formatFileSize(stat.size) };
 }
 
-async function ensureUserAccount(auth, usersCol, { name, email, password, image, role, phone, bio, sellerProfile }) {
-  const existing = await usersCol.findOne({ email: email.toLowerCase() });
-  let userId;
+async function ensureUserAccount(firebaseAuth, usersCol, { name, email, password, image, role, phone, bio, sellerProfile }) {
+  const normalizedEmail = email.toLowerCase();
+  let firebaseUid = null;
 
-  if (!existing) {
-    const result = await auth.api.signUpEmail({
-      body: { name, email: email.toLowerCase(), password, image },
-    });
-    userId = result?.user?.id;
-  } else {
-    userId = String(existing._id);
+  if (firebaseAuth && hasFirebaseServiceAccount()) {
+    try {
+      const fbUser = await firebaseAuth.getUserByEmail(normalizedEmail);
+      firebaseUid = fbUser.uid;
+    } catch (err) {
+      if (err?.code === "auth/user-not-found") {
+        const created = await firebaseAuth.createUser({
+          email: normalizedEmail,
+          password,
+          displayName: name,
+        });
+        firebaseUid = created.uid;
+      } else {
+        console.warn(`[Seed] Firebase user sync skipped for ${normalizedEmail}:`, err?.message || err);
+      }
+    }
   }
 
-  const oid = new ObjectId(userId);
-  const update = {
+  const existing = await usersCol.findOne({ email: normalizedEmail });
+  const now = new Date();
+  const baseFields = {
     name,
+    email: normalizedEmail,
     image,
     role,
     status: "active",
     phone: phone || "",
     bio: bio || "",
-    updatedAt: new Date(),
+    updatedAt: now,
   };
-  if (sellerProfile) {
-    update.sellerProfile = sellerProfile;
+  if (firebaseUid) baseFields.firebaseUid = firebaseUid;
+  if (sellerProfile) baseFields.sellerProfile = sellerProfile;
+
+  if (!existing) {
+    const doc = {
+      ...baseFields,
+      wishlist: [],
+      sellerProfile: sellerProfile || {
+        storeName: "",
+        storeDescription: "",
+        contactEmail: "",
+        contactPhone: "",
+        portfolioUrl: "",
+        applicationStatus: "none",
+        rejectionReason: "",
+        submittedAt: null,
+        reviewedAt: null,
+        verificationStatus: "none",
+        verificationNote: "",
+        verifiedAt: null,
+      },
+      createdAt: now,
+    };
+    const res = await usersCol.insertOne(doc);
+    return usersCol.findOne({ _id: res.insertedId });
   }
-  await usersCol.updateOne({ _id: oid }, { $set: update });
-  return usersCol.findOne({ _id: oid });
+
+  await usersCol.updateOne({ _id: existing._id }, { $set: baseFields });
+  return usersCol.findOne({ _id: existing._id });
 }
 
 function monthsAgo(offset, day = 12) {
@@ -81,7 +116,11 @@ function monthsAgo(offset, day = 12) {
 
 async function seed() {
   await connectDB();
-  const auth = initAuth();
+  initFirebaseAdmin();
+  const auth = hasFirebaseServiceAccount() ? getFirebaseAuth() : null;
+  if (!auth) {
+    console.log("[Seed] No Firebase service account configured — seeding MongoDB docs only (emails auto-link on first Firebase login).");
+  }
 
   const usersCol = getCollection(COLLECTIONS.USERS);
   const categoriesCol = getCollection(COLLECTIONS.CATEGORIES);

@@ -1,7 +1,7 @@
 import { createApp } from "./src/app.js";
-import { initAuth } from "./src/config/auth.js";
 import { closeDB, connectDB } from "./src/config/db.js";
 import { env } from "./src/config/env.js";
+import { hasFirebaseServiceAccount, initFirebaseAdmin, isFirebaseReady } from "./src/config/firebase.js";
 import { ensurePrivateStorageDir } from "./src/utils/uploadPath.js";
 
 let initPromise = null;
@@ -13,11 +13,10 @@ async function ensureReady() {
     initPromise = (async () => {
       ensurePrivateStorageDir();
       await connectDB();
-      initAuth();
+      initFirebaseAdmin();
       appInstance = createApp();
       return appInstance;
     })().catch((err) => {
-      // Clear cached rejected promise so subsequent requests can retry cleanly
       initPromise = null;
       throw err;
     });
@@ -27,20 +26,22 @@ async function ensureReady() {
 
 // Export serverless-compatible handler for Vercel / cloud runtimes
 export default async function handler(req, res) {
-  // Fast liveness response that works even before DB cold-start completes
   if (req.url === "/api/ping") {
+    initFirebaseAdmin();
     return res.status(200).json({
       success: true,
       service: "PixelMart API",
       env: {
         hasMongoUri: Boolean(env.MONGODB_URI),
-        hasBetterAuthSecret: Boolean(process.env.BETTER_AUTH_SECRET),
+        hasFirebaseProjectId: Boolean(env.FIREBASE_PROJECT_ID),
+        hasFirebaseAdminCert: hasFirebaseServiceAccount(),
+        firebaseReady: isFirebaseReady(),
         hasGeminiKey: Boolean(env.GEMINI_API_KEY),
         hasStripeKey: Boolean(env.STRIPE_SECRET_KEY),
         hasStripeWebhookSecret: Boolean(env.STRIPE_WEBHOOK_SECRET),
         clientUrl: env.CLIENT_URL,
-        betterAuthUrl: env.BETTER_AUTH_URL,
-        isVercel: Boolean(process.env.VERCEL),
+        apiPublicUrl: env.API_PUBLIC_URL,
+        isVercel: env.IS_VERCEL,
       },
     });
   }
@@ -55,13 +56,12 @@ export default async function handler(req, res) {
       code: "SERVER_INIT_ERROR",
       message: !env.MONGODB_URI
         ? "MONGODB_URI is missing in Vercel Environment Variables."
-        : "Server failed to initialize database or auth services.",
+        : "Server failed to initialize database or Firebase services.",
       detail: env.IS_PROD ? undefined : err?.message,
     });
   }
 }
 
-// Start standard HTTP listener when run directly (`node index.js` / `npm run dev` / Render / Railway)
 const isDirectRun = !process.env.VERCEL;
 if (isDirectRun) {
   ensureReady()

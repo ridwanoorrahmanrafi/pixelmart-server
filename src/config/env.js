@@ -28,24 +28,17 @@ const vercelSelfUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_URL}`
     : "";
 
-// Avoid leaking localhost defaults when running on Vercel without explicit URL env vars
 const rawClientUrl = normalizeUrl(process.env.CLIENT_URL);
 const clientUrl =
   isVercel && (!rawClientUrl || rawClientUrl.includes("localhost"))
     ? "https://pixelmart-client-inky.vercel.app"
     : rawClientUrl || "http://localhost:3000";
 
-const rawAuthUrl = normalizeUrl(process.env.BETTER_AUTH_URL);
-const betterAuthUrl =
-  isVercel && (!rawAuthUrl || rawAuthUrl.includes("localhost"))
-    ? vercelSelfUrl || "https://pixelmart-server-pearl.vercel.app"
-    : rawAuthUrl || `http://localhost:${Number(process.env.PORT) || 5000}`;
-
 const rawApiUrl = normalizeUrl(process.env.API_PUBLIC_URL);
 const apiPublicUrl =
   isVercel && (!rawApiUrl || rawApiUrl.includes("localhost"))
-    ? betterAuthUrl
-    : rawApiUrl || betterAuthUrl;
+    ? vercelSelfUrl || "https://pixelmart-server-pearl.vercel.app"
+    : rawApiUrl || `http://localhost:${Number(process.env.PORT) || 5000}`;
 
 export const env = {
   SERVER_ROOT,
@@ -58,10 +51,11 @@ export const env = {
   MONGODB_DB_NAME: process.env.MONGODB_DB_NAME || "pixelmart",
 
   CLIENT_URL: clientUrl,
+  API_PUBLIC_URL: apiPublicUrl,
   TRUSTED_ORIGINS: Array.from(
     new Set([
       clientUrl,
-      betterAuthUrl,
+      apiPublicUrl,
       "https://pixelmart-client-inky.vercel.app",
       "https://pixelmart-server-pearl.vercel.app",
       ...(vercelSelfUrl ? [vercelSelfUrl] : []),
@@ -69,16 +63,17 @@ export const env = {
     ])
   ),
 
-  BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || "dev-only-change-me-in-production-pixelmart-secret-key",
-  BETTER_AUTH_URL: betterAuthUrl,
-  API_PUBLIC_URL: apiPublicUrl,
+  // Firebase Admin SDK (supports full service account JSON, split env vars, or projectId-only token verification)
+  FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || "",
+  FIREBASE_CLIENT_EMAIL: process.env.FIREBASE_CLIENT_EMAIL || "",
+  FIREBASE_PRIVATE_KEY: process.env.FIREBASE_PRIVATE_KEY || "",
+  FIREBASE_SERVICE_ACCOUNT_KEY: process.env.FIREBASE_SERVICE_ACCOUNT_KEY || "",
 
-  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || "",
-  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || "",
-
+  // Stripe Sandbox / Test Mode
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "",
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || "",
 
+  // Google Gemini AI
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
   GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
 

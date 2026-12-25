@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { verifyAdmin, verifySeller, verifyToken } from "../../middlewares/auth.middleware.js";
+import { verifyAdmin, verifyFirebaseTokenOnly, verifySeller, verifyToken } from "../../middlewares/auth.middleware.js";
 import { sendSuccess } from "../../utils/response.js";
 import {
   getPublicSellerProfile,
@@ -12,6 +12,7 @@ import {
   reviewSellerVerification,
   submitSellerApplication,
   submitSellerVerification,
+  syncFirebaseUser,
   toggleWishlistProduct,
   updateAdminUserRole,
   updateAdminUserStatus,
@@ -19,6 +20,12 @@ import {
 } from "./users.service.js";
 
 const router = Router();
+
+// Sync / register authenticated Firebase user into MongoDB `users` (strictly defaults to buyer role)
+router.post("/sync", verifyFirebaseTokenOnly, async (req, res) => {
+  const data = await syncFirebaseUser(req.firebaseUser, req.body || {});
+  return sendSuccess(res, data, "User synced");
+});
 
 // Public creator endpoints
 router.get("/creators/featured", async (req, res) => {

@@ -6,6 +6,88 @@ import { isValidHttpUrl, parseObjectId, sanitizeUserPublic } from "../../utils/v
 
 const VALID_ROLES = ["buyer", "seller", "admin"];
 
+export async function syncFirebaseUser(firebaseDecoded, payload = {}) {
+  const users = getCollection(COLLECTIONS.USERS);
+  const uid = String(firebaseDecoded.uid || "").trim();
+  const email = String(firebaseDecoded.email || "").trim().toLowerCase();
+
+  if (!uid || !email) {
+    throw new AppError("Firebase token is missing user identity or email.", 400, "INVALID_FIREBASE_USER");
+  }
+
+  // 1. Check by immutable firebaseUid
+  let existing = await users.findOne({ firebaseUid: uid });
+
+  // 2. Link unlinked pre-seeded account matching this email (preserves existing seeded role!)
+  if (!existing) {
+    const byEmail = await users.findOne({ email });
+    if (byEmail) {
+      if (byEmail.firebaseUid && byEmail.firebaseUid !== uid) {
+        throw new AppError("This email is already linked to another authentication account.", 409, "EMAIL_CONFLICT");
+      }
+      const patch = {
+        firebaseUid: uid,
+        updatedAt: new Date(),
+      };
+      if (!byEmail.image && (payload.image || firebaseDecoded.picture)) {
+        patch.image = String(payload.image || firebaseDecoded.picture).trim();
+      }
+      existing = await users.findOneAndUpdate(
+        { _id: byEmail._id },
+        { $set: patch },
+        { returnDocument: "after" }
+      );
+    }
+  }
+
+  if (existing) {
+    if (existing.status === "blocked") {
+      throw new AppError(
+        "Your account has been blocked by an administrator. Contact support for assistance.",
+        403,
+        "ACCOUNT_BLOCKED"
+      );
+    }
+    return sanitizeUserPublic(existing);
+  }
+
+  // 3. Create brand-new user strictly with default Buyer role (never trust client-supplied role/status)
+  const rawName = String(payload.name || firebaseDecoded.name || email.split("@")[0] || "PixelMart Buyer").trim();
+  const rawImage = String(payload.image || firebaseDecoded.picture || "/assets/avatars/buyer-1.svg").trim();
+  const now = new Date();
+
+  const newDoc = {
+    firebaseUid: uid,
+    name: rawName.slice(0, 80),
+    email,
+    image: isValidHttpUrl(rawImage) || rawImage.startsWith("/") ? rawImage : "/assets/avatars/buyer-1.svg",
+    role: "buyer",
+    status: "active",
+    phone: "",
+    bio: "",
+    wishlist: [],
+    sellerProfile: {
+      storeName: "",
+      storeDescription: "",
+      contactEmail: "",
+      contactPhone: "",
+      portfolioUrl: "",
+      applicationStatus: "none",
+      rejectionReason: "",
+      submittedAt: null,
+      reviewedAt: null,
+      verificationStatus: "none",
+      verificationNote: "",
+      verifiedAt: null,
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const res = await users.insertOne(newDoc);
+  return sanitizeUserPublic({ ...newDoc, _id: res.insertedId });
+}
+
 export async function getUserById(userId) {
   const oid = parseObjectId(userId, "user ID");
   const user = await getCollection(COLLECTIONS.USERS).findOne({ _id: oid });

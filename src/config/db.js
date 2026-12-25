@@ -3,15 +3,12 @@ import { env } from "./env.js";
 
 /**
  * Exactly six core application collections:
- *   1. users       (auth fields + role, status, sellerProfile, wishlist, admin coupons)
+ *   1. users       (Firebase uid link + role, status, sellerProfile, wishlist, admin coupons)
  *   2. categories  (active marketplace categories)
  *   3. products    (digital asset listings, private storageKey, version updateHistory)
  *   4. orders      (orders + embedded line items with commission/net earnings & download metrics)
  *   5. payments    (Stripe payment transactions + non-sensitive verification audit log)
  *   6. reviews     (verified-buyer reviews, unique per product + buyer)
- *
- * Better Auth manages its own internal auth collections (`session`, `account`, `verification`, `jwks`)
- * while sharing the `users` collection via `user.modelName = "users"`.
  */
 export const COLLECTIONS = Object.freeze({
   USERS: "users",
@@ -83,6 +80,7 @@ export async function ensureIndexes(database) {
   await Promise.all([
     // users indexes
     users.createIndex({ email: 1 }, { unique: true, name: "uniq_users_email" }),
+    users.createIndex({ firebaseUid: 1 }, { unique: true, sparse: true, name: "uniq_users_firebase_uid" }),
     users.createIndex({ role: 1, status: 1 }, { name: "idx_users_role_status" }),
     users.createIndex({ "sellerProfile.applicationStatus": 1 }, { sparse: true, name: "idx_users_seller_app_status" }),
     users.createIndex({ "sellerProfile.verificationStatus": 1 }, { sparse: true, name: "idx_users_seller_verify_status" }),
