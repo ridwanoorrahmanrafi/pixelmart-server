@@ -4,7 +4,7 @@ import path from "node:path";
 import { ObjectId } from "mongodb";
 import { closeDB, COLLECTIONS, connectDB, getCollection } from "../config/db.js";
 import { env } from "../config/env.js";
-import { getFirebaseAuth, hasFirebaseServiceAccount, initFirebaseAdmin } from "../config/firebase.js";
+import { initFirebaseAdmin } from "../config/firebase.js";
 import { roundMoney, slugify } from "../utils/response.js";
 import { ensurePrivateStorageDir, formatFileSize } from "../utils/uploadPath.js";
 
@@ -28,24 +28,8 @@ function writeSampleAssetFile(storageKey, title, fileType, version) {
   return { sizeBytes: stat.size, sizeLabel: formatFileSize(stat.size) };
 }
 
-async function ensureUserAccount(firebaseAuth, usersCol, { name, email, password, image, role, phone, bio, sellerProfile }) {
+async function ensureUserAccount(usersCol, { name, email, image, role, phone, bio, sellerProfile }) {
   const normalizedEmail = email.toLowerCase();
-  let firebaseUid = null;
-
-  if (firebaseAuth && hasFirebaseServiceAccount()) {
-    try {
-      const fbUser = await firebaseAuth.getUserByEmail(normalizedEmail);
-      firebaseUid = fbUser.uid;
-    } catch (err) {
-      if (err?.code === "auth/user-not-found") {
-        const created = await firebaseAuth.createUser({ email: normalizedEmail, password, displayName: name });
-        firebaseUid = created.uid;
-      } else {
-        console.warn(`[Seed] Firebase sync skipped for ${normalizedEmail}:`, err?.message || err);
-      }
-    }
-  }
-
   const existing = await usersCol.findOne({ email: normalizedEmail });
   const now = new Date();
   const baseFields = {
@@ -58,7 +42,6 @@ async function ensureUserAccount(firebaseAuth, usersCol, { name, email, password
     bio: bio || "",
     updatedAt: now,
   };
-  if (firebaseUid) baseFields.firebaseUid = firebaseUid;
   if (sellerProfile) baseFields.sellerProfile = sellerProfile;
 
   if (!existing) {
@@ -99,10 +82,7 @@ function monthsAgo(offset, day = 12) {
 async function seed() {
   await connectDB();
   initFirebaseAdmin();
-  const auth = hasFirebaseServiceAccount() ? getFirebaseAuth() : null;
-  if (!auth) {
-    console.log("[Seed] No Firebase service account configured — seeding MongoDB only (accounts auto-link on first Firebase login).");
-  }
+  console.log("[Seed] Seeding MongoDB docs (seeded emails auto-link on first Firebase login via /api/users/sync).");
 
   const usersCol = getCollection(COLLECTIONS.USERS);
   const categoriesCol = getCollection(COLLECTIONS.CATEGORIES);
@@ -111,7 +91,7 @@ async function seed() {
   const paymentsCol = getCollection(COLLECTIONS.PAYMENTS);
   const reviewsCol = getCollection(COLLECTIONS.REVIEWS);
 
-  const admin = await ensureUserAccount(auth, usersCol, {
+  const admin = await ensureUserAccount(usersCol, {
     name: "PixelMart Admin",
     email: env.SEED_ADMIN_EMAIL,
     password: env.SEED_ADMIN_PASSWORD,
@@ -161,7 +141,7 @@ async function seed() {
     );
   }
 
-  const seller1 = await ensureUserAccount(auth, usersCol, {
+  const seller1 = await ensureUserAccount(usersCol, {
     name: "Farhana Rahman",
     email: "farhana@pixelmart.dev",
     password: env.SEED_SELLER_PASSWORD,
@@ -185,7 +165,7 @@ async function seed() {
     },
   });
 
-  const seller2 = await ensureUserAccount(auth, usersCol, {
+  const seller2 = await ensureUserAccount(usersCol, {
     name: "Arif Chowdhury",
     email: "arif@pixelmart.dev",
     password: env.SEED_SELLER_PASSWORD,
@@ -209,7 +189,7 @@ async function seed() {
     },
   });
 
-  const seller3 = await ensureUserAccount(auth, usersCol, {
+  const seller3 = await ensureUserAccount(usersCol, {
     name: "Nadia Karim",
     email: "nadia@pixelmart.dev",
     password: env.SEED_SELLER_PASSWORD,
@@ -233,7 +213,7 @@ async function seed() {
     },
   });
 
-  const buyer1 = await ensureUserAccount(auth, usersCol, {
+  const buyer1 = await ensureUserAccount(usersCol, {
     name: "Tanvir Hossain",
     email: "tanvir@pixelmart.dev",
     password: env.SEED_BUYER_PASSWORD,
@@ -243,7 +223,7 @@ async function seed() {
     bio: "Product engineer collecting crisp UI systems and Next.js starters.",
   });
 
-  const buyer2 = await ensureUserAccount(auth, usersCol, {
+  const buyer2 = await ensureUserAccount(usersCol, {
     name: "Sadia Islam",
     email: "sadia@pixelmart.dev",
     password: env.SEED_BUYER_PASSWORD,

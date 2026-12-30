@@ -1,7 +1,7 @@
 import { createApp } from "./src/app.js";
 import { closeDB, connectDB } from "./src/config/db.js";
 import { env } from "./src/config/env.js";
-import { hasFirebaseServiceAccount, initFirebaseAdmin, isFirebaseReady } from "./src/config/firebase.js";
+import { initFirebaseAdmin, isFirebaseReady } from "./src/config/firebase.js";
 import { ensurePrivateStorageDir } from "./src/utils/uploadPath.js";
 
 let initPromise = null;
@@ -33,7 +33,6 @@ export default async function handler(req, res) {
       env: {
         hasMongoUri: Boolean(env.MONGODB_URI),
         hasFirebaseProjectId: Boolean(env.FIREBASE_PROJECT_ID),
-        hasFirebaseAdminCert: hasFirebaseServiceAccount(),
         firebaseReady: isFirebaseReady(),
         hasGeminiKey: Boolean(env.GEMINI_API_KEY),
         hasStripeKey: Boolean(env.STRIPE_SECRET_KEY),
