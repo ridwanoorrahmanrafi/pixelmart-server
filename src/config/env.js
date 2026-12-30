@@ -31,13 +31,13 @@ const vercelSelfUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
 const rawClientUrl = normalizeUrl(process.env.CLIENT_URL);
 const clientUrl =
   isVercel && (!rawClientUrl || rawClientUrl.includes("localhost"))
-    ? "https://pixelmart-client-inky.vercel.app"
+    ? "https://pixelmart-client-neon.vercel.app"
     : rawClientUrl || "http://localhost:3000";
 
 const rawApiUrl = normalizeUrl(process.env.API_PUBLIC_URL);
 const apiPublicUrl =
   isVercel && (!rawApiUrl || rawApiUrl.includes("localhost"))
-    ? vercelSelfUrl || "https://pixelmart-server-pearl.vercel.app"
+    ? vercelSelfUrl || "https://pixelmart-server-two.vercel.app"
     : rawApiUrl || `http://localhost:${Number(process.env.PORT) || 5000}`;
 
 const rawStorageDir = String(process.env.PRIVATE_STORAGE_DIR || "").trim();
@@ -66,8 +66,8 @@ export const env = {
     new Set([
       clientUrl,
       apiPublicUrl,
-      "https://pixelmart-client-inky.vercel.app",
-      "https://pixelmart-server-pearl.vercel.app",
+      "https://pixelmart-client-neon.vercel.app",
+      "https://pixelmart-server-two.vercel.app",
       ...(vercelSelfUrl ? [vercelSelfUrl] : []),
       ...parseList(process.env.TRUSTED_ORIGINS),
     ])

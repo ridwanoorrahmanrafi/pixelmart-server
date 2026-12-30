@@ -4,8 +4,8 @@ Express 5 modular REST API powering **PixelMart**, featuring Firebase Authentica
 
 ## Live URLs
 
-- **Live Client:** https://pixelmart-client-inky.vercel.app
-- **Live API:** https://pixelmart-server-pearl.vercel.app
+- **Live Client:** https://pixelmart-client-neon.vercel.app
+- **Live API:** https://pixelmart-server-two.vercel.app
 - **Auth Verification Docs:** [AUTH_FLOW.md](./AUTH_FLOW.md)
 
 ## Tech Stack & Packages
