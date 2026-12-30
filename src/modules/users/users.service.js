@@ -75,8 +75,39 @@ export async function syncFirebaseUser(firebaseDecoded, payload = {}) {
     updatedAt: now,
   };
 
-  const res = await users.insertOne(newDoc);
-  return sanitizeUserPublic({ ...newDoc, _id: res.insertedId });
+  try {
+    const res = await users.insertOne(newDoc);
+    return sanitizeUserPublic({ ...newDoc, _id: res.insertedId });
+  } catch (err) {
+    // Handle concurrent /api/users/sync calls (e.g. Firebase onAuthStateChanged + getRedirectResult firing together)
+    if (err?.code === 11000) {
+      const concurrent =
+        (await users.findOne({ firebaseUid: uid })) ||
+        (await users.findOne({ email }));
+      if (concurrent) {
+        if (concurrent.firebaseUid && concurrent.firebaseUid !== uid) {
+          throw new AppError("This email is already linked to another authentication account.", 409, "EMAIL_CONFLICT");
+        }
+        if (concurrent.status === "blocked") {
+          throw new AppError(
+            "Your account has been blocked by an administrator. Contact support for assistance.",
+            403,
+            "ACCOUNT_BLOCKED"
+          );
+        }
+        if (!concurrent.firebaseUid) {
+          const linked = await users.findOneAndUpdate(
+            { _id: concurrent._id },
+            { $set: { firebaseUid: uid, updatedAt: new Date() } },
+            { returnDocument: "after" }
+          );
+          return sanitizeUserPublic(linked || concurrent);
+        }
+        return sanitizeUserPublic(concurrent);
+      }
+    }
+    throw err;
+  }
 }
 
 export async function getUserById(userId) {
